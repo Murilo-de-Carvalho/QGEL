@@ -1,14 +1,14 @@
-#import matplotlib.pyplot as plt
-import json
+from copy import deepcopy
 from dataclasses import dataclass
+from json import loads
 from typing import Any
 
-import matplotlib.pyplot as plt
-import networkx as nx
-from ket import *
+from ket import SWAP, H, Process, Quant, X, adj, control, ctrl, dump
 from ket.qulib.prepare import state as ket_state_prep
 from matplotlib import cm
 from matplotlib.colors import Normalize
+from matplotlib.pyplot import clf, show, subplots
+from networkx import draw, from_numpy_array
 from networkx.classes.graph import Graph
 from numpy import array, ceil, complexfloating, dtype, log2, ndarray, sqrt
 from numpy.linalg import norm
@@ -29,7 +29,6 @@ from qiskit.circuit.library import (
     YGate,
     ZGate,
 )
-from qiskit.primitives import StatevectorSampler
 from typeguard import TypeCheckError, check_type
 
 
@@ -81,7 +80,7 @@ class DTQW:
     >>> walk = DTQW(graph=adj_matrix)
 
     From a nx Graph:
-    >>> G = nx.gnp_random_graph(100, 0.3) # Random graph with 100 nodes
+    >>> G = gnp_random_graph(100, 0.3) # Random graph with 100 nodes
     >>> walk = DTQW(G)
 
     **Methods:**
@@ -146,7 +145,7 @@ class DTQW:
         try:
             check_type(graph, list[list[int]])
 
-            G: Graph = nx.from_numpy_array(array(graph))
+            G: Graph = from_numpy_array(array(graph))
             self.__handle_nxgraph(G)
 
         except TypeCheckError: return False
@@ -161,7 +160,7 @@ class DTQW:
             self._adjacency_list: list[Node] = graph
             self._num_nodes = len(self._adjacency_list)
 
-            self._nxgraph = nx.Graph()
+            self._nxgraph = Graph()
             self._nxgraph.add_nodes_from([node_id for node_id in range(self._num_nodes)])
 
             for node_id in range(self._num_nodes):
@@ -178,7 +177,7 @@ class DTQW:
         try:
             check_type(graph, ndarray[Any, dtype[complexfloating]])
 
-            G: Graph = nx.from_numpy_array(graph)
+            G: Graph = from_numpy_array(graph)
             self.__handle_nxgraph(G)
 
         except TypeCheckError: return False
@@ -315,7 +314,7 @@ class DTQW:
 
 
 
-    def simulate(
+    def run(
         self,
         steps : int,
         register_probabilities : str = "last", # "all", "last" or "none"
@@ -324,7 +323,7 @@ class DTQW:
     ) -> None:
 
         """
-        Simulate the DTQW and builds the circuit.
+        Generate the circuit and simulate the DTQW.
 
         Parameters
         ----------
@@ -402,6 +401,7 @@ class DTQW:
             self.__get_probabilities()
 
 
+
     def plot_probabilities(
         self,
         projection : str = "2d",
@@ -435,7 +435,7 @@ class DTQW:
             raise ValueError("No probabilities available")
 
         if len(self._probabilities) == 1: # In case of only registering the final probability
-            _, ax = plt.subplots()
+            _, ax = subplots()
             ax.bar(range(self._num_nodes), self._probabilities[0])
 
             ax.set_xlabel("nodes")
@@ -464,7 +464,7 @@ class DTQW:
                 dy = [0.5 for i in range(z_size)]
                 dz = []
 
-                _, ax = plt.subplots(subplot_kw={"projection" : "3d"})
+                _, ax = subplots(subplot_kw={"projection" : "3d"})
                 for i in range(self._steps):
                     if nodes == []:
                         x += [j - 0.25 for j in range(self._num_nodes)]
@@ -504,7 +504,7 @@ class DTQW:
                 colors = ['b', 'r', 'g', 'c', 'm', 'y', 'k', 'tab:purple', 'tab:orange', 'tab:pink']
                 used_colors = 0
 
-                _, ax = plt.subplots()
+                _, ax = subplots()
 
                 ax.set_xlabel("steps")
                 ax.set_xticks(list(range(1, self._steps + 1)))
@@ -536,8 +536,8 @@ class DTQW:
             for i in range(self.num_connections):
                 print(f"|{self._connections[i].node_1}> <---[{i} / {bin(i)[2:].zfill(self.num_qubits_connections)}]---> |{self._connections[i].node_2}>") """
 
-        plt.show()
-        plt.clf()
+        show()
+        clf()
 
     def draw(self, show_labels : bool = True) -> None:
         """
@@ -549,13 +549,13 @@ class DTQW:
             defines if the drawing will show the node's id (optional, defaults to True).
         """
 
-        nx.draw(self._nxgraph, with_labels=show_labels, node_size=400, font_size=13, node_color="black", font_color="white")
-        plt.show()
-        plt.clf()
+        draw(self._nxgraph, with_labels=show_labels, node_size=400, font_size=13, node_color="black", font_color="white")
+        show()
+        clf()
 
     def reset(self) -> None:
         """
-        Resets the DTQW list of probabilities like it has never been simulated.
+        Resets the DTQW list of probabilities like it has never been ran.
         """
 
         self._probabilities : list[list[float]] = []
@@ -604,10 +604,34 @@ class DTQW:
 
         return degree
 
-    def qiskit_circuit(self) -> QuantumCircuit:
+    def get_circuit(self) -> Process:
+        """
+        Returns the Ket process of the DTQW.
+        """
+        return deepcopy(self._proc)
+
+    def qiskit_circuit(self, qiskit_ordering: bool = True) -> QuantumCircuit:
+        """
+        Returns a Qiskit circuit identical to the Ket version.
+
+        Parameters
+        ----------
+        qiskit_ordering : bool
+            if the qubits positions are mapped to qiskit little endian order, defaults to True.
+
+        Returns
+        -------
+        QuantumCircuit
+            Qiskit quantum circuit.
+
+        Raises
+        ------
+        ValueError
+            When the original Ket circuit has a gate that doesn't exist in Qiskit.
+        """
 
         gates_json= self._proc.gates_json()
-        gates_data = json.loads(gates_json)
+        gates_data = loads(gates_json)
         num_qubits = self._num_qubits_total
 
         qc = QuantumCircuit(num_qubits)
@@ -654,8 +678,13 @@ class DTQW:
 
             base_gate = gate_map[gate_name](*params)
 
-            target = payload["target"]
-            controls = payload.get("control")
+            if qiskit_ordering:
+                target = num_qubits - payload["target"] -1
+                controls = [num_qubits - x -1 for x in payload["control"]]
+
+            else:
+                target = payload["target"]
+                controls = [_ for _ in payload["control"]]
 
             if controls:
                 controlled_gate = base_gate.control(len(controls))
@@ -679,25 +708,5 @@ if __name__ == "__main__":
     ]
 
     d = DTQW(study_matrix)
-    d.simulate(1, 'none')
-    #nx.gnp_random_graph(100, 0.3)
-    #d.plot_probabilities()
-    #d.draw()
-    qc = d.qiskit_circuit()
-    qc.measure_all()
-    sampler = StatevectorSampler()
-    job = sampler.run([qc], shots=1000)
-    counts: dict = job.result()[0].data.meas.get_counts()  # ty: ignore[missing-attribute]
-
-    dic = {}
-    for i in range(d._num_nodes):
-        dic[i] = 0
-
-    for key, value in counts.items():
-        print(key, value)
-        print(int(key[:3], 2))
-        dic[int(key[:3], 2)] += value
-
-    plt.bar(dic.keys(), dic.values())  # ty: ignore[invalid-argument-type]
-    plt.show()
-    #print(counts)
+    d.run(1, 'last')
+    d.plot_probabilities()

@@ -1,4 +1,6 @@
-from qgel.dtqw import DTQW, Any, Graph, Node, complexfloating, dtype, ndarray, plt
+from matplotlib.pyplot import bar, clf, show
+
+from qgel.dtqw import DTQW, Any, Graph, Node, complexfloating, dtype, ndarray
 
 
 class Link_Prediction:
@@ -99,7 +101,7 @@ class Link_Prediction:
         else:
             register_probabilities = "last"
 
-        self.dtqw.simulate(steps, register_probabilities, starting_node_id)
+        self.dtqw.run(steps, register_probabilities, starting_node_id)
 
         neighbors: list[int] = self.dtqw._adjacency_list[starting_node_id].neighbors
         starting_node_id_degree: complex = abs(self.dtqw.get_degree(starting_node_id)['out'])
@@ -125,16 +127,22 @@ class Link_Prediction:
 
         self.scores = scores
 
-    # TODO: Make this better
     def plot_scores(self) -> None:
         """
         Plots the scores of each node, except the starting node, using plt.
         """
         
-        plt.bar(range(len(self.scores)), self.scores)
-        plt.show()
+        bar(range(len(self.scores)), self.scores)
+        show()
+        clf()
 
-    # TODO: Create reset()
+    def reset(self) -> None:
+        """
+        Resets the DTQW and all the scores like it has never been ran.
+        """
+
+        self.dtqw.reset()
+        self.scores: list[float] = []
 
 
 
